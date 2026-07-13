@@ -1,0 +1,256 @@
+# K-Emocon 多模态情感分类系统配置
+
+# 路径配置
+paths:
+  data_dir: "/root/autodl-tmp/projectkemo/output/data"
+  pre_audio_dir: "/root/autodl-tmp/EmoConDataset/pre_audio"  # 预处理后的语音文件目录
+  processed_audio_dir: "/root/autodl-tmp/projectkemo/output/processed_audio"  # !! 已恢复 !! 处理后的音频特征目录 (.npz)
+  physio_data_dir: "/root/autodl-tmp/EmoConDataset/segments"  # 原始生理信号数据目录
+  processed_physio_dir: "/root/autodl-tmp/projectkemo/output/processed_physio"  # 处理后的生理信号数据目录
+  metadata_dir: "/root/autodl-tmp/EmoConDataset/metadata"     # 元数据目录
+  output_dir: "/root/autodl-tmp/projectkemo/output"           # 输出目录
+  synced_data_dir: "/root/autodl-tmp/projectkemo/output/synced"  # 同步后的数据目录
+  model_dir: "/root/autodl-tmp/projectkemo/output/models"     # 模型保存目录
+  log_dir: "/root/autodl-tmp/projectkemo/output/logs"         # 日志目录
+  tensorboard_dir: "/root/tf-logs/tf-logs-ke-1"              # Tensorboard日志目录
+  kfold_tensorboard_dir: "/root/tf-logs/tensorboard_kfold" # <<< 新增：K 折 Tensorboard 日志目录 >>>
+  wav2vec_features_dir: "/root/autodl-tmp/projectkemo/output/wav2vec_features/" # Wav2Vec 特征 (.pt) 目录
+
+# 数据处理参数
+data_params:
+  audio_sample_rate: 16000
+  segment_duration: 5.0
+  hop_duration: 5.0  # 步长设为 5.0 (无重叠)
+  mel_bins: 128
+  physio_signals: ['bvp', 'eda', 'temp', 'ecg']
+  utc_offset: 9  # 添加UTC偏移量（日本时区为UTC+9）
+  use_augmentation: false  # 禁用数据增强
+
+  # Stage 2 图窗口参数（针对 5 秒步长优化）
+  graph_window_size: 60      # 每个窗口包含60个节点（约5分钟）
+  graph_window_overlap: 30   # 50% 重叠
+
+# 图神经网络/两阶段训练配置
+enable_gnn: false  # Stage 1 默认关闭，Stage 2 训练时置为 true
+pretrained_node_encoder_path: ""  # Stage 2时填入Stage 1的模型路径
+gnn_params:
+  hidden_dim: 64
+  num_layers: 2
+  num_heads: 4
+  dropout: 0.5
+  freeze_encoder: true  # Stage 2 期间冻结底层编码器
+  modality_dropout: 0.2  # 模态dropout（训练鲁棒性）
+  edge_hop: 3  # 构建时序边的范围
+
+# 音频处理参数
+audio_params:
+  sample_rate: 16000
+  feature_type: "wav2vec"  # 永久启用 wav2vec 流程
+  wav2vec_dim: 768       # 新增：Wav2Vec 特征维度 (base model)
+  n_mfcc: 20
+  n_mels: 40
+  hop_length: 0.01
+  win_length: 0.025
+  n_fft: 512
+  min_duration: 0.5
+  max_duration: 10.0
+  low_frequency: 20
+  high_frequency: 8000
+
+  # VAD参数（基于能量的语音活动检测）
+  vad:
+    frame_duration: 0.025  # 帧长度（秒）
+    hop_duration: 0.010    # 帧移（秒）
+    energy_threshold_factor: 0.05  # 非常小的阈值因子，只滤除纯静音
+
+# 同步参数
+sync_params:
+  speech_threshold: 0.2  # 很低的语音活动比例阈值，只要有20%以上的帧不是纯静音就保留
+  time_tolerance: 1.0    # 时间同步容差（秒）
+  min_synced_segments: 10  # 最小同步片段数，低于此数量将发出警告
+
+# 生理信号处理参数
+physio_params:
+  channels: ["bvp", "eda", "temp", "ecg"]
+  sample_rates: {
+    "bvp": 64,
+    "eda": 4,
+    "temp": 4,
+    "ecg": 1
+  }
+  target_sample_rate: 4  # 统一采样率
+  window_size: 5.0
+  normalize: true
+  participant_level_normalization: true  # 启用参与者级别的标准化，而不是全局标准化
+  disable_augmentation: true  # 禁用生理信号增强
+  filter_params: {
+    "bvp": {
+      "lowcut": 0.7,
+      "highcut": 3.5,
+      "order": 4
+    },
+    "eda": {
+      "lowcut": 0.05,
+      "highcut": 1.0,
+      "order": 4
+    },
+    "temp": {
+      "lowcut": 0.05,
+      "highcut": 0.5,
+      "order": 4
+    },
+    "ecg": {
+      "lowcut": 0.5,
+      "highcut": 40,
+      "order": 4
+    }
+  }
+
+
+# ============================================================================
+# 重要：为了兼容旧代码，在顶层也添加关键配置
+# ============================================================================
+physio_encoder:
+  hidden_dim: 32  # 极致瘦身
+  feature_dim: 128
+  dropout: 0.4
+
+audio_encoder:
+  hidden_dim: 128  # 极致瘦身
+  num_heads: 4
+
+fusion:
+  audio_dim: 128
+  attention_hidden_dim: 32
+  hidden_dims: [128, 64]
+
+# ============================================================================
+# 模型参数
+model_params:
+  # 多模态情感分类模型参数
+  num_classes: 4  # 四分类：低唤醒低效价(0)、低唤醒高效价(1)、高唤醒低效价(2)、高唤醒高效价(3)
+  emotion_threshold: 3.0  # 唤醒度和效价的分类阈值
+  learning_rate: 0.0005
+
+  weight_decay: 0.03544862329016828  # 更新为最佳超参数
+  scheduler_factor: 0.5021656591030962  # 更新为最佳超参数
+  scheduler_patience: 12  # 更新为最佳超参数
+  num_epochs: 150  # 保持不变
+  early_stopping_patience: 14  # 更新为最佳超参数
+  batch_size: 80  # 更新为最佳超参数
+  min_lr: 2.3240954033757233e-06  # 更新为最佳超参数
+
+  # 未配对样本配置
+  unpaired_ratio: 1.0  # 未配对样本与配对样本的数量比例
+
+  # 多任务联合训练配置
+  fixed_task_weights:
+    multimodal: 0.5167338084758336  # 更新为最佳超参数
+    unimodal_physio: 0.31198268582912414  # 更新为最佳超参数
+
+  # 音频编码器参数
+  audio_encoder:
+    input_dim: 768  # Wav2Vec特征维度
+    hidden_dim: 128  # 极致瘦身
+    num_layers: 2
+    num_heads: 4
+    dropout: 0.4
+
+  # 生理信号编码器参数
+  physio_encoder:
+    input_dim: 4
+    hidden_dim: 32
+    num_layers: 2
+    dropout: 0.4
+    bidirectional: true
+
+  # 多模态特征融合参数
+  fusion:
+    audio_dim: 128
+    physio_dim: 32
+    hidden_dims: [128, 64]
+    dropout: 0.5
+
+    # 新增：融合注意力机制配置
+    use_attention: true
+    attention_hidden_dim: 32
+    cross_modal_heads: 2  # 保持不变
+    gate_init: 0.2880683111019498  # 保持不变
+
+  # 单模态分类头参数（仅生理信号）
+  physio_only:
+    hidden_dims: [256, 128, 64]  # 优化: [384,256,32,64]→[256,128,64]
+    dropout: 0.3067822344970337  # 保持不变
+
+  # 优化器配置
+  optimizer:
+    type: 'adamw'
+    learning_rate: 0.0005
+    weight_decay: 0.1
+
+training_params:
+  batch_size: 80  # 更新为最佳超参数
+  num_epochs: 150  # 保持不变
+  learning_rate: 0.0005
+  weight_decay: 0.1
+  early_stopping_patience: 14  # 更新为最佳超参数
+  scheduler_patience: 12  # 更新为最佳超参数
+  scheduler_factor: 0.5021656591030962  # 更新为最佳超参数
+  min_lr: 2.3240954033757233e-06  # 更新为最佳超参数
+  use_augmentation: false  # 禁用训练时的数据增强
+
+  # K折交叉验证参数
+  k_folds: 9
+
+  # 类别平衡
+  class_balance: true
+
+  # 损失函数配置
+  loss:
+    type: CrossEntropyLoss # 损失函数类型
+    params:
+      # 根据实验调整类别权重，特别是提升类别 0 的权重
+      # 原始权重（基于类别比例反比）：[8.33, 2.0, 1.25, 0.5]
+      # 调整后权重：
+      # 使用逆频率权重，基于最新样本分布 (LALV=327, LAHV=731, HALV=430, HAHV=1060)
+      class_weights: [1.95, 0.87, 1.48, 0.60]
+
+# 日志配置
+logging:
+  level: "INFO"  # 可选值: DEBUG, INFO, WARNING, ERROR, CRITICAL
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: "emotion_recognition.log"
+  console_level: "INFO"
+  file_level: "DEBUG"
+
+# 临时目录
+temp_dir: "/root/autodl-tmp/projectkemo/output/temp"
+
+# HuggingFace配置
+huggingface:
+  cache_dir: "/root/autodl-tmp/projectkemo/output/model/.cache"
+
+# 数据增强参数
+augmentation_params:
+  enabled: false # !! 修改 !! 设置为 false 禁用数据增强
+  balance_classes: false # !! 修改 !! 设置为 false 禁用类别平衡
+
+# 模型版本选择
+model_version: "v2"  # 可选："v1"（标准版）或"v2"（增强版，具有共享编码器和跨模态注意力）
+
+# 动态权重策略参数（V2版本专用）
+initial_multimodal_weight: 0.5167338084758336  # 更新为最佳超参数
+initial_unimodal_weight: 0.31198268582912414  # 更新为最佳超参数
+weight_decay_factor: 0.02       # 权重衰减因子
+
+# 焦点损失
+use_focal_loss: true  # 启用Focal Loss
+focal_loss_gamma: 1.9850047093840275  # 更新为最佳超参数
+
+# 时域预测增强(TPE)参数
+tpe_params:
+  enabled: true  # 是否启用TPE
+  window_size: 10  # 更新为最佳超参数
+  confidence_threshold: 0.5787302374475128  # 更新为最佳超参数
+  weights: null  # 时间窗口内各预测的权重，为null则使用指数衰减权重
+  multimodal_bonus: 0.1268069248954345  # 更新为最佳超参数
